@@ -662,17 +662,20 @@ function drawCover(L,t){
 }
 
 /* ---------- playback ---------- */
+const badEl=new Set();
+function contig(c,i){const pv=i>0?S.clips[i-1]:null;return pv&&pv.kind==='video'&&pv.media===c.media&&pv.speed===c.speed&&Math.abs(pv.out-c.in)<.02?pv:null}
+function needsOwn(c,i){return c.kind==='video'&&!contig(c,i)&&S.clips.findIndex(x=>x.kind==='video'&&x.media===c.media)<i&&!badEl.has(c.id)}
 function vidOf(c){
   if(!c||c.kind!=='video')return null;
-  const i=S.clips.indexOf(c),pv=i>0?S.clips[i-1]:null;
-  if(pv&&pv.kind==='video'&&pv.media===c.media&&pv.speed===c.speed&&Math.abs(pv.out-c.in)<.02)return vidOf(pv);
+  const i=S.clips.indexOf(c),pv=contig(c,i);
+  if(pv)return vidOf(pv);
   return ELS['c:'+c.id]||ELS['m:'+c.media];
 }
 function syncClipEls(){
-  const ids=new Set(S.clips.filter(c=>c.kind==='video').map(c=>c.id));
-  for(const k of Object.keys(ELS))if(k.startsWith('c:')&&!ids.has(k.slice(2))){const el=ELS[k];stopPlay(el);el.remove();delete ELS[k]}
+  const want=new Set(S.clips.filter(needsOwn).map(c=>c.id));
+  for(const k of Object.keys(ELS))if(k.startsWith('c:')&&!want.has(k.slice(2))){const el=ELS[k];stopPlay(el);el.remove();delete ELS[k]}
   let n=0;
-  for(const c of S.clips){if(c.kind!=='video'||ELS['c:'+c.id])continue;if(Object.keys(ELS).filter(k=>k.startsWith('c:')).length>=12)break;
+  for(const c of S.clips){if(!want.has(c.id)||ELS['c:'+c.id])continue;if(Object.keys(ELS).filter(k=>k.startsWith('c:')).length>=12)break;
     const m=MEDIA[c.media];if(!m)continue;const el=mkEl('video',m.url);ELS['c:'+c.id]=el;
     el.addEventListener('loadedmetadata',()=>{try{el.currentTime=c.in}catch(e){}},{once:true});n++}
   if(n&&AC)mediaBox.querySelectorAll('video,audio').forEach(attachAudio);
@@ -730,7 +733,8 @@ function frame(now){
       if(v.currentTime>=sp.c.out-.035||v.ended){T=sp.e+1e-4;enterSpan(spanAt(T),true)}
       wall=now;wallT=T;
     }else if(!v){T=wallT+(now-wall)/1000;const ns=spanAt(T);if((ns?ns.i:-1)!==activeIdx)enterSpan(ns,true)}
-    else{wall=now;wallT=T}
+    else{wall=now;wallT=T;if(v){if(!frame._st)frame._st=now;if(now-frame._st>1500&&ELS['c:'+sp.c.id]){badEl.add(sp.c.id);syncClipEls();frame._st=0;activeIdx=-2;enterSpan(spanAt(T),true)}}}
+    if(v&&v.readyState>=2)frame._st=0;
     const d=duration();
     if(sync.on&&sync.cur)sync.cur.dur=Math.max(.1,T-sync.cur.start);
     if(T>=d-.001){if(sync.on&&sync.cur){sync.cur.dur=Math.max(.2,d-sync.cur.start);finishSync()}T=d;pause();if(exporting)finishExport()}
